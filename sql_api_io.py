@@ -175,7 +175,8 @@ class CargaSQL:
             raise ErrorCargaSQL(f"La tabla {tabla} no esta en sql/Crear_Tablas_BigQuery_DB.sql")
         self.tabla = tabla
         self.tabla_api = ALIAS_API.get(tabla, tabla)
-        self.key = key or os.environ.get("CAPTA_API_KEY")
+        # strip(): al pegar el secreto en GitHub suele quedar un salto de linea al final
+        self.key = (key or os.environ.get("CAPTA_API_KEY") or "").strip()
         if not self.key:
             raise ErrorCargaSQL("Falta CAPTA_API_KEY (secreto de GitHub con la llave de escritura de la API)")
         self.activa = True
@@ -220,14 +221,25 @@ class CargaSQL:
                 if r.status_code < 500:
                     return r
                 ultimo = f"HTTP {r.status_code}: {r.text[:200]}"
+            except requests.exceptions.InvalidHeader:
+                # No reintentar ni mostrar el detalle: el mensaje de requests incluye la llave
+                raise ErrorCargaSQL("CAPTA_API_KEY tiene caracteres invalidos (espacios o saltos de linea)")
             except requests.RequestException as e:
-                ultimo = f"{type(e).__name__}: {e}"
+                ultimo = self._ocultar(f"{type(e).__name__}: {e}")
             intento += 1
             if intento >= REINTENTOS:
                 raise ErrorCargaSQL(f"{ruta or '/'} fallo tras {REINTENTOS} intentos: {ultimo}")
             espera = min(60, 3 * 2 ** intento)
             _log(f"  reintento {intento}/{REINTENTOS - 1} en {espera}s ({ultimo[:120]})")
             time.sleep(espera)
+
+    def _ocultar(self, texto):
+        """Nunca dejar la llave (ni un pedazo) en los logs: el repo es publico."""
+        if self.key:
+            texto = texto.replace(self.key, "***")
+            # tambien pedazos (un error recortado puede mostrar solo el inicio de la llave)
+            texto = re.sub(r"[0-9a-fA-F-]{6,}", lambda m: "***" if m.group(0) in self.key else m.group(0), texto)
+        return texto
 
     def abrir(self):
         try:
