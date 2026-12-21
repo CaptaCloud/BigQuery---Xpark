@@ -1,5 +1,4 @@
 import pandas as pd
-from google.cloud import bigquery
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 from google.oauth2 import service_account
@@ -36,9 +35,7 @@ configurar_credenciales()
 
 file_id = "1tS2hCrEXnKymbw_kpeEnP0YksW8b28Je"
 archivo_csv = "Comportamiento de Pago.csv"
-proyecto_bq = "lookerstudio-consolidacion"
-dataset_bq = "DatosLooker_USC_V2"
-tabla_bq = "Comportamiento_de_pago"
+tabla_sql = "Comportamiento_de_pago"
 
 # -----------------------------
 # 1. Descargar CSV
@@ -85,25 +82,8 @@ df.columns = (
 )
 print("🧹 Nombres de columnas limpiados")
 # -----------------------------
-# 4. Subir a BigQuery
-# -----------------------------
-print("🚀 Subiendo datos a BigQuery...")
-client = bigquery.Client(project=proyecto_bq)
-tabla_destino = f"{proyecto_bq}.{dataset_bq}.{tabla_bq}"
-job_config = bigquery.LoadJobConfig(
-    write_disposition="WRITE_TRUNCATE",
-    autodetect=True
-)
-try:
-    job = client.load_table_from_dataframe(df, tabla_destino, job_config=job_config)
-    job.result()
-    print(f"✅ Datos subidos correctamente a {tabla_destino}")
-except Exception as e:
-    print(f"❌ Error al subir a BigQuery: {e}")
-    exit(1)
-# -----------------------------
-# 5. Subir a SQL Server (base [BigQuery], API de TI)
+# 4. Subir a SQL Server (base [BigQuery] en 10.112.42.4, API de TI)
 # -----------------------------
 from sql_api_io import cargar_dataframe
-cargar_dataframe(df, tabla_bq)
+cargar_dataframe(df, tabla_sql)
 print("🎉 Proceso completado exitosamente")

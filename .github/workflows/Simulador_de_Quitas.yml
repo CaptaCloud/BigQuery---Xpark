@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      CAPTA_API_KEY: ${{ secrets.CAPTA_API_KEY }}  # llave de escritura de la API de TI
+      CAPTA_API_KEY: ${{ secrets.CAPTA_API_KEY }}  # llave de escritura de la API de TI (destino: SQL Server .4)
 
     steps:
       - name: Checkout del repositorio
@@ -28,9 +28,9 @@ jobs:
 
       - name: Instalar dependencias
         run: |
-          pip install pandas numpy scipy gdown google-cloud-bigquery pyarrow tqdm requests
+          pip install pandas numpy scipy tqdm google-api-python-client google-auth requests
 
-      - name: Configurar credenciales GCP
+      - name: Configurar credenciales de Google (descarga de Drive)
         env:
           GCP_CREDENTIALS: ${{ secrets.GCP_CREDENTIALS }}
         run: |

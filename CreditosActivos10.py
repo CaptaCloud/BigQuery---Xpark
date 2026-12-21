@@ -1,5 +1,4 @@
 import pandas as pd
-from google.cloud import bigquery
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 from google.oauth2 import service_account
@@ -36,9 +35,7 @@ configurar_credenciales()
 # -----------------------------
 file_id = "1Tu1__f_w-s7V2UCyP5RFVNRMFtnJ0zfE"
 archivo_csv = "CreditosActivos10_descargado.csv"
-proyecto_bq = "lookerstudio-consolidacion"
-dataset_bq = "DatosLooker_USC_V2"
-tabla_bq = "Full"
+tabla_sql = "Full"
 
 # -----------------------------
 # 1. Descargar CSV con API de Drive
@@ -80,57 +77,34 @@ def limpiar_chunk(chunk):
     return chunk
 
 # -----------------------------
-# 3. Leer y subir CSV por chunks a BigQuery
+# 3. Leer CSV por partes y subir a SQL Server
 # -----------------------------
-print("📖 Leyendo y subiendo CSV por chunks...")
-client = bigquery.Client(project=proyecto_bq)
-tabla_destino = f"{proyecto_bq}.{dataset_bq}.{tabla_bq}"
-CHUNK_SIZE = 100_000
-primer_chunk = True
-total_filas = 0
-schema_tabla = None
-
-# Carga paralela a SQL Server (base [BigQuery], API de TI): se reemplaza la
-# tabla completa al confirmar; si algo falla se cancela y queda la anterior.
+print("📖 Leyendo CSV por partes y subiendo a SQL Server...")
 from sql_api_io import CargaSQL
-carga_sql = CargaSQL(tabla_bq, tolerante=True).abrir()
+CHUNK_SIZE = 100_000
+total_filas = 0
+i = 0
 
 try:
-    chunks = pd.read_csv(
-        archivo_csv,
-        sep=",",
-        on_bad_lines='skip',
-        low_memory=False,
-        encoding='utf-8-sig',
-        chunksize=CHUNK_SIZE
-    )
-    for i, chunk in enumerate(chunks):
-        chunk = limpiar_chunk(chunk)
-        if primer_chunk:
-            job_config = bigquery.LoadJobConfig(
-                write_disposition="WRITE_TRUNCATE",
-                autodetect=True
-            )
-            job = client.load_table_from_dataframe(chunk, tabla_destino, job_config=job_config)
-            job.result()
-            schema_tabla = client.get_table(tabla_destino).schema
-            primer_chunk = False
-        else:
-            job_config = bigquery.LoadJobConfig(
-                write_disposition="WRITE_APPEND",
-                schema=schema_tabla
-            )
-            job = client.load_table_from_dataframe(chunk, tabla_destino, job_config=job_config)
-            job.result()
+    # Reemplazo atomico: la tabla anterior se mantiene hasta confirmar al salir del with;
+    # si algo falla, la carga se cancela y la tabla anterior queda intacta.
+    with CargaSQL(tabla_sql) as carga_sql:
+        chunks = pd.read_csv(
+            archivo_csv,
+            sep=",",
+            on_bad_lines='skip',
+            low_memory=False,
+            encoding='utf-8-sig',
+            chunksize=CHUNK_SIZE
+        )
+        for i, chunk in enumerate(chunks):
+            chunk = limpiar_chunk(chunk)
+            carga_sql.enviar(chunk)
+            total_filas += len(chunk)
+            print(f"✅ Parte {i+1} enviada | Filas acumuladas: {total_filas:,}")
 
-        carga_sql.enviar(chunk)
-        total_filas += len(chunk)
-        print(f"✅ Chunk {i+1} subido | Filas acumuladas: {total_filas:,}")
-
-    print(f"🎉 Total filas subidas: {total_filas:,}")
-    carga_sql.confirmar()
+    print(f"🎉 Total filas cargadas en SQL Server: {total_filas:,}")
 
 except Exception as e:
-    carga_sql.cancelar()
-    print(f"❌ Error en chunk {i+1}: {e}")
+    print(f"❌ Error cargando a SQL Server (parte {i+1}): {e}")
     exit(1)

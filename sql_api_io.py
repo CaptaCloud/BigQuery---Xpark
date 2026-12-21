@@ -9,7 +9,7 @@ Flujo de la API (reemplazo atomico de la tabla completa, equivalente a WRITE_TRU
 Mientras no se confirma, quien lee la tabla sigue viendo la version anterior completa.
 
 Configuracion por variables de entorno:
-    CAPTA_API_KEY   llave de escritura (secreto de GitHub). Si no existe, la carga se OMITE con aviso.
+    CAPTA_API_KEY   llave de escritura (secreto de GitHub). Obligatoria: sin ella el script falla.
     CAPTA_API_URL   opcional, por defecto https://api.apps-captasoluciones.com
 
 Uso:
@@ -43,7 +43,7 @@ BLOQUE_CONVERSION = 100_000
 REINTENTOS = 5
 ESPERA_CARGA_ABIERTA = 20 * 60  # s que se espera si otra corrida tiene la carga abierta
 
-# Nombre en BigQuery / SQL -> nombre en la API (estos 4 ya existian en otra base)
+# Nombre de la tabla en SQL -> nombre en la API (estos 4 ya existian en otra base)
 ALIAS_API = {
     "CobranzaEstimada": "bq_CobranzaEstimada",
     "DetalladoDeCanje": "bq_DetalladoDeCanje",
@@ -165,14 +165,16 @@ class ErrorCargaSQL(RuntimeError):
 
 class CargaSQL:
     def __init__(self, tabla, key=None, tolerante=False):
-        """tolerante=True: un error al abrir o enviar no interrumpe al script (p. ej. su carga a
-        BigQuery); la carga se cancela y el error se lanza hasta confirmar()."""
+        """tolerante=True: un error al abrir o enviar no interrumpe al script; la carga se
+        cancela y el error se lanza hasta confirmar()."""
         if tabla not in esquema():
             raise ErrorCargaSQL(f"La tabla {tabla} no esta en sql/Crear_Tablas_BigQuery_DB.sql")
         self.tabla = tabla
         self.tabla_api = ALIAS_API.get(tabla, tabla)
         self.key = key or os.environ.get("CAPTA_API_KEY")
-        self.activa = bool(self.key)
+        if not self.key:
+            raise ErrorCargaSQL("Falta CAPTA_API_KEY (secreto de GitHub con la llave de escritura de la API)")
+        self.activa = True
         self.id_carga = None
         self.total = 0
         self.t0 = None
@@ -217,9 +219,6 @@ class CargaSQL:
             return self
 
     def _abrir(self):
-        if not self.activa:
-            _log(f"CAPTA_API_KEY no definida: se omite la carga a SQL Server de {self.tabla}")
-            return self
         self.t0 = time.time()
         limite = time.time() + ESPERA_CARGA_ABIERTA
         while True:

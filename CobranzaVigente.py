@@ -1,6 +1,5 @@
 import pandas as pd
-import gdown
-from google.cloud import bigquery
+from descarga_drive import descargar
 import os
 # -----------------------------
 # Configuración de credenciales (MULTI-ENTORNO)
@@ -40,17 +39,14 @@ configurar_credenciales()
 # Configuración de parámetros
 # -----------------------------
 file_id = "18sv_IOKtAmEjEnAL3r9gI2oytNVxu8k9"
-url_csv = f"https://drive.google.com/uc?id={file_id}"
 archivo_csv = "CobranzaEstimada.csv"
-proyecto_bq = "lookerstudio-consolidacion"
-dataset_bq = "DatosLooker_USC_V2"
-tabla_bq = "CobranzaVigente"
+tabla_sql = "CobranzaVigente"
 # -----------------------------
 # 1. Descargar CSV
 # -----------------------------
 print("📥 Descargando CSV...")
 try:
-    gdown.download(url_csv, archivo_csv, quiet=False)
+    descargar(file_id, archivo_csv)
     print(f"✅ Archivo descargado: {archivo_csv}")
 except Exception as e:
     print(f"❌ Error al descargar el archivo: {e}")
@@ -76,25 +72,8 @@ df.columns = (
 )
 print("🧹 Nombres de columnas limpiados")
 # -----------------------------
-# 4. Subir a BigQuery
-# -----------------------------
-print("🚀 Subiendo datos a BigQuery...")
-client = bigquery.Client(project=proyecto_bq)
-tabla_destino = f"{proyecto_bq}.{dataset_bq}.{tabla_bq}"
-job_config = bigquery.LoadJobConfig(
-    write_disposition="WRITE_TRUNCATE",
-    autodetect=True
-)
-try:
-    job = client.load_table_from_dataframe(df, tabla_destino, job_config=job_config)
-    job.result()
-    print(f"✅ Datos subidos correctamente a {tabla_destino}")
-except Exception as e:
-    print(f"❌ Error al subir a BigQuery: {e}")
-    exit(1)
-# -----------------------------
-# 5. Subir a SQL Server (base [BigQuery], API de TI)
+# 4. Subir a SQL Server (base [BigQuery] en 10.112.42.4, API de TI)
 # -----------------------------
 from sql_api_io import cargar_dataframe
-cargar_dataframe(df, tabla_bq)
+cargar_dataframe(df, tabla_sql)
 print("🎉 Proceso completado exitosamente")

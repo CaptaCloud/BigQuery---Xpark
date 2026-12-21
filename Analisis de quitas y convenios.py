@@ -1,11 +1,10 @@
-# Analisis de quitas y convenios -> consolida, calcula TIR y sube a BigQuery
+# Analisis de quitas y convenios -> consolida, calcula TIR y sube a SQL Server (.4)
 # ✅ VERSIÓN CON DESCARGA AUTOMÁTICA DESDE GOOGLE DRIVE
 
 import os, re
 import pandas as pd
 import numpy as np
-import gdown  # ✅ Habilitado para descargar archivos
-from google.cloud import bigquery
+from descarga_drive import descargar
 from scipy.optimize import brentq, minimize_scalar
 from datetime import datetime
 import warnings
@@ -59,8 +58,6 @@ ARCHIVOS_DRIVE = {
 }
 ARCHIVOS_LOCAL = {k: f"{k}.csv" for k in ARCHIVOS_DRIVE}
 
-PROYECTO_BQ = "lookerstudio-consolidacion"
-DATASET_BQ = "DatosLooker_USC_V2"
 TABLA_CONSOLIDADO = "ConsolidadoConvenios"
 
 # ----------------------------
@@ -70,7 +67,6 @@ print("⬇️ Descargando archivos desde Google Drive...")
 print(f"📅 Fecha de ejecución: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
 
 for key, fid in ARCHIVOS_DRIVE.items():
-    url = f"https://drive.google.com/uc?id={fid}"
     out = ARCHIVOS_LOCAL[key]
     
     # ✅ Eliminar archivo viejo si existe
@@ -79,9 +75,8 @@ for key, fid in ARCHIVOS_DRIVE.items():
         print(f"  🗑️ {out} eliminado (descargando versión actualizada)")
     
     try:
-        # ✅ Descargar con fuzzy=False para evitar problemas
         print(f"  ⏳ Descargando {key}.csv...")
-        gdown.download(url, out, quiet=False)
+        descargar(fid, out)
         
         # Verificar que se descargó correctamente
         if os.path.exists(out) and os.path.getsize(out) > 0:
@@ -309,31 +304,15 @@ tir_por_codigo = df_long.groupby("Codigo", group_keys=False).apply(calcular_xirr
 df_long = df_long.merge(tir_por_codigo, on="Codigo", how="left")
 
 # ----------------------------
-# Guardar CSV y subir a BigQuery
+# Guardar CSV y subir a SQL Server
 # ----------------------------
 OUT_CSV_CONSOL = "ConsolidadoPorPeriodo.csv"
 df_long.to_csv(OUT_CSV_CONSOL, index=False, encoding="utf-8-sig")
 print(f"\n✅ CSV generado (sobrescrito): {OUT_CSV_CONSOL}")
 print(f"   Total de filas: {len(df_long):,}")
 
-print("\n⬆️ Subiendo a BigQuery...")
-client = bigquery.Client(project=PROYECTO_BQ)
-
-def subir_a_bq(df, tabla):
-    df_bq = df.copy()
-    df_bq.columns = (
-        df_bq.columns.str.strip()
-        .str.replace(" ", "_")
-        .str.replace(r"[^a-zA-Z0-9_]", "", regex=True)
-    )
-    job_config = bigquery.LoadJobConfig(write_disposition="WRITE_TRUNCATE", autodetect=True)
-    job = client.load_table_from_dataframe(df_bq, f"{PROYECTO_BQ}.{DATASET_BQ}.{tabla}", job_config=job_config)
-    job.result()
-    print(f"🎉 Datos subidos a {tabla}")
-
-subir_a_bq(df_long, TABLA_CONSOLIDADO)
-
-# Subir a SQL Server (base [BigQuery], API de TI) con los mismos nombres de columna
+print("\n⬆️ Subiendo a SQL Server...")
+# Base [BigQuery] en 10.112.42.4 por la API de TI; mismos nombres de columna que antes
 from sql_api_io import cargar_dataframe
 df_sql = df_long.copy()
 df_sql.columns = (

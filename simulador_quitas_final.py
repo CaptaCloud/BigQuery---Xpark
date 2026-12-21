@@ -4,10 +4,9 @@
 import os
 import pandas as pd
 import numpy as np
-import gdown
+from descarga_drive import descargar
 from datetime import datetime
 from scipy.optimize import brentq
-from google.cloud import bigquery
 from tqdm import tqdm
 import warnings
 
@@ -65,10 +64,9 @@ MES_ACTUAL = pd.to_datetime(datetime.today().strftime("%Y-%m-01"))
 # ----------------------------
 print("⬇️ Descargando archivos...")
 for key, fid in ARCHIVOS_DRIVE.items():
-    url = f"https://drive.google.com/uc?id={fid}"
     out = ARCHIVOS_LOCAL[key]
     try:
-        gdown.download(url, out, quiet=True)
+        descargar(fid, out)
         print(f"  ✓ {key} descargado")
     except Exception:
         print(f"  ℹ {key} ya existe o no se pudo descargar")
@@ -426,32 +424,9 @@ df_resumen.to_csv("Resumen_Simulado.csv", index=False, encoding="utf-8-sig")
 print(f"✅ Resumen_Simulado.csv generado: {len(df_resumen)} filas")
 
 # ----------------------------
-# Subir a BigQuery
+# Subir a SQL Server (base [BigQuery] en 10.112.42.4, API de TI)
 # ----------------------------
-print("\n⬆️ Subiendo Resumen_Simulado.csv a BigQuery...")
-PROYECTO_BQ = "lookerstudio-consolidacion"
-DATASET_BQ = "DatosLooker_USC_V2"
 TABLA_SIMULACION = "Simulacion_de_quitas"
-
-try:
-    client = bigquery.Client(project=PROYECTO_BQ)
-    table_id = f"{PROYECTO_BQ}.{DATASET_BQ}.{TABLA_SIMULACION}"
-    job_config = bigquery.LoadJobConfig(
-        write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
-        source_format=bigquery.SourceFormat.CSV,
-        skip_leading_rows=1,
-        autodetect=True
-    )
-    with open("Resumen_Simulado.csv", "rb") as source_file:
-        job = client.load_table_from_file(source_file, table_id, job_config=job_config)
-        job.result()
-    print(f"✅ Tabla {table_id} actualizada: {job.output_rows} filas")
-except Exception as e:
-    print(f"⚠️ Error subiendo a BigQuery: {e}")
-
-# ----------------------------
-# Subir a SQL Server (base [BigQuery], API de TI)
-# ----------------------------
 from sql_api_io import cargar_dataframe
 cargar_dataframe(df_resumen, TABLA_SIMULACION)
 
