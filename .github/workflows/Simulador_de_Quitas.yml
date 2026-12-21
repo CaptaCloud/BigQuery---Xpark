@@ -1,0 +1,53 @@
+﻿name: Simulador de Quitas
+
+on:
+  schedule:
+    - cron: '0 * * * *'  # cada hora (antes: domingos 08:00 UTC)
+  workflow_dispatch:
+
+# Una corrida a la vez: si la anterior sigue, la nueva espera (no se encima la carga a SQL Server)
+concurrency:
+  group: simulador-quitas
+  cancel-in-progress: false
+
+jobs:
+  ejecutar-simulador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CAPTA_API_KEY: ${{ secrets.CAPTA_API_KEY }}  # llave de escritura de la API de TI
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar dependencias
+        run: |
+          pip install pandas numpy scipy gdown google-cloud-bigquery pyarrow tqdm requests
+
+      - name: Configurar credenciales GCP
+        env:
+          GCP_CREDENTIALS: ${{ secrets.GCP_CREDENTIALS }}
+        run: |
+          echo "$GCP_CREDENTIALS" > $HOME/gcp_credentials.json
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$HOME/gcp_credentials.json" >> $GITHUB_ENV
+
+      - name: Verificar credenciales
+        run: |
+          echo "Variable: $GOOGLE_APPLICATION_CREDENTIALS"
+          ls -la $HOME/gcp_credentials.json || echo "ARCHIVO NO EXISTE"
+          wc -c $HOME/gcp_credentials.json || echo "NO SE PUEDE LEER"
+
+      - name: Ejecutar Analisis de quitas y convenios
+        run: |
+          python "Analisis de quitas y convenios.py"
+
+      - name: Ejecutar simulador_quitas_resumen
+        run: |
+          python simulador_quitas_final.py
+

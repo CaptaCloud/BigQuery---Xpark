@@ -1,0 +1,62 @@
+name: Ejecución NuevosKpis
+
+on:
+  workflow_dispatch:  # Ejecución manual desde GitHub
+  schedule:
+    - cron: "0 * * * *"  # Cada hora (ajusta según necesites)
+
+# Una corrida a la vez: si la anterior sigue, la nueva espera (no se encima la carga a SQL Server)
+concurrency:
+  group: nuevos-kpis
+  cancel-in-progress: false
+
+jobs:
+  run-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CAPTA_API_KEY: ${{ secrets.CAPTA_API_KEY }}  # llave de escritura de la API de TI
+    
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v3
+      
+      - name: 🐍 Setup Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.10"
+      
+      - name: 📦 Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas gdown google-cloud-bigquery db-dtypes pyarrow google-api-python-client google-auth requests
+      
+      - name: 🔑 Setup GCP credentials
+        env:
+          GCP_CREDENTIALS: ${{ secrets.GCP_CREDENTIALS }}
+        run: |
+          echo "$GCP_CREDENTIALS" > $HOME/gcp_credentials.json
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$HOME/gcp_credentials.json" >> $GITHUB_ENV
+      
+      - name: 🚀 Ejecutar CobranzaEstimada.py
+        if: ${{ !cancelled() }}
+        run: python "CobranzaEstimada.py"
+      
+      - name: 🚀 Ejecutar CobranzaEstimadaSucursales.py
+        if: ${{ !cancelled() }}
+        run: python "CobranzaEstimadaSucursales.py"
+      
+      - name: 🚀 Ejecutar KPI.py
+        if: ${{ !cancelled() }}
+        run: python "Kpis's.py"
+        
+      - name: 🚀 Reporte_Gastos.py
+        if: ${{ !cancelled() }}
+        run: python "Reporte_Gastos.py"
+      
+      - name: 🧹 Cleanup
+        if: always()
+        run: |
+          rm -f $HOME/gcp_credentials.json
+          rm -f *.csv
+          echo "✅ Proceso completado y archivos temporales eliminados"

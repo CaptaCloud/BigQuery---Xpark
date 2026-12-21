@@ -1,0 +1,71 @@
+name: Ejecución Rechazos
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 * * * *"
+
+# Una corrida a la vez: si la anterior sigue, la nueva espera (no se encima la carga a SQL Server)
+concurrency:
+  group: rechazos
+  cancel-in-progress: false
+
+jobs:
+  run-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CAPTA_API_KEY: ${{ secrets.CAPTA_API_KEY }}  # llave de escritura de la API de TI
+    
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v3
+      
+      - name: 🐍 Setup Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.10"
+      
+      - name: 📦 Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas google-cloud-bigquery db-dtypes pyarrow google-api-python-client google-auth requests
+      
+      - name: 🔑 Setup GCP credentials
+        env:
+          GCP_CREDENTIALS: ${{ secrets.GCP_CREDENTIALS }}
+        run: |
+          echo "$GCP_CREDENTIALS" > $HOME/gcp_credentials.json
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$HOME/gcp_credentials.json" >> $GITHUB_ENV
+      
+      - name: 🚀 Ejecutar PeticionesRechazadas.py
+        if: ${{ !cancelled() }}
+        run: python "PeticionesRechazadas.py"
+   
+      - name: 🚀 Ejecutar Rentabilidad.py
+        if: ${{ !cancelled() }}
+        run: python "Rentabilidad.py"
+
+      - name: 🚀 Ejecutar ComportamientodeLineadeCredito.py
+        if: ${{ !cancelled() }}
+        run: python "ComportamientodeLineadeCredito.py"
+
+      - name: 🚀 Ejecutar EvaluacionFinancieraBitacora.py
+        if: ${{ !cancelled() }}
+        run: python "EvaluacionFinancieraGitHub.py"
+
+      # Kpis's.py y Reporte_Gastos.py ya corren en NuevosKPIS.yml (antes corrian dos veces por hora)
+
+      - name:  🚀Create Comportamiento_de_pago.py
+        if: ${{ !cancelled() }}
+        run: python "Comportamiento_de_pago.py"
+      
+      - name:  🚀Ejecutar Enlace.py
+        if: ${{ !cancelled() }}
+        run: python "Enlace.py"
+        
+      - name: 🧹 Cleanup
+        if: always()
+        run: |
+          rm -f $HOME/gcp_credentials.json
+          rm -f *.csv
+          echo "✅ Proceso completado y archivos temporales eliminados"
