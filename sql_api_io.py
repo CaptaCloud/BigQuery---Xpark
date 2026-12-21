@@ -25,6 +25,7 @@ Uso:
 """
 import json
 import os
+import random
 import re
 import sys
 import time
@@ -38,7 +39,10 @@ API_URL = os.environ.get("CAPTA_API_URL", "https://api.apps-captasoluciones.com"
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) etl-cliente/1.0"
 
 FILAS_POR_LOTE = 5_000   # probado estable; 10,000 x 8 genera 502 de Cloudflare
-PARALELO = 8             # concurrencia maxima que permite la API
+# La API permite 8 peticiones de carga a la vez POR LLAVE (no por tabla). Varios workflows
+# corren al mismo tiempo, asi que cada script usa 3 y los 429 se esperan con paciencia.
+PARALELO = 3
+ESPERA_MAX_429 = 20 * 60  # s maximos esperando lugar libre (429) por cada peticion
 BLOQUE_CONVERSION = 100_000
 REINTENTOS = 5
 ESPERA_CARGA_ABIERTA = 20 * 60  # s que se espera si otra corrida tiene la carga abierta
@@ -198,18 +202,32 @@ class CargaSQL:
         url = f"{API_URL}/api/datos/{self.tabla_api}{ruta}"
         datos = json.dumps(cuerpo, ensure_ascii=False, allow_nan=False).encode("utf-8")
         ultimo = None
-        for intento in range(REINTENTOS):
+        intento = 0          # fallos de red / 5xx
+        limite_429 = time.time() + ESPERA_MAX_429
+        avisos_429 = 0
+        while True:
             try:
                 r = self._s.post(url, data=datos, headers={"Content-Type": "application/json"}, timeout=timeout)
-                if r.status_code < 500 and r.status_code != 429:
+                if r.status_code == 429:
+                    # Otra corrida ocupa los lugares de la llave: esperar sin gastar reintentos
+                    if time.time() > limite_429:
+                        raise ErrorCargaSQL(f"{ruta or '/'}: la API siguio ocupada (429) {ESPERA_MAX_429 // 60} min")
+                    if avisos_429 % 20 == 0:
+                        _log("  API ocupada por otras cargas (429); esperando lugar...")
+                    avisos_429 += 1
+                    time.sleep(random.uniform(3, 10))
+                    continue
+                if r.status_code < 500:
                     return r
                 ultimo = f"HTTP {r.status_code}: {r.text[:200]}"
             except requests.RequestException as e:
                 ultimo = f"{type(e).__name__}: {e}"
+            intento += 1
+            if intento >= REINTENTOS:
+                raise ErrorCargaSQL(f"{ruta or '/'} fallo tras {REINTENTOS} intentos: {ultimo}")
             espera = min(60, 3 * 2 ** intento)
-            _log(f"  reintento {intento + 1}/{REINTENTOS} en {espera}s ({ultimo[:120]})")
+            _log(f"  reintento {intento}/{REINTENTOS - 1} en {espera}s ({ultimo[:120]})")
             time.sleep(espera)
-        raise ErrorCargaSQL(f"{ruta or '/'} fallo tras {REINTENTOS} intentos: {ultimo}")
 
     def abrir(self):
         try:
